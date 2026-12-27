@@ -11,7 +11,7 @@ env:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
@@ -26,16 +26,61 @@ jobs:
           python -m pip install --upgrade pip
           pip install kivy==2.3.1 pyinstaller kivy_deps.sdl2 kivy_deps.glew
 
-      - name: Build EXE with PyInstaller (Kivy hooks)
+      - name: Create PyInstaller spec for Kivy
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name GTF-Binary-Converter `
-            --collect-all kivy `
-            --collect-all kivy_deps `
-            --hidden-import=kivy.core.window.window_sdl2 `
-            --hidden-import=kivy.core.text.text_sdl2 `
-            --hidden-import=kivy.core.image.img_sdl2 `
-            --hidden-import=kivy.core.clipboard.clipboard_sdl2 `
-            main.py
+          python -c "
+from pathlib import Path
+spec = '''# -*- mode: python ; coding: utf-8 -*-
+from kivy_deps import sdl2, glew
+from kivy.tools.packaging.pyinstaller_hooks import get_deps_minimal, hookspath, runtime_hooks
+
+block_cipher = None
+kwargs = get_deps_minimal(video=None, audio=None, camera=None, spelling=None)
+
+a = Analysis(
+    ['main.py'],
+    pathex=['.'],
+    binaries=[],
+    datas=[],
+    hiddenimports=kwargs.get('hiddenimports', []),
+    hookspath=hookspath(),
+    hooksconfig={},
+    runtime_hooks=runtime_hooks(),
+    excludes=kwargs.get('excludes', []),
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    cipher=block_cipher,
+    noarchive=False,
+)
+pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    *[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins)],
+    name='GTF-Binary-Converter',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+)
+'''
+Path('gtf.spec').write_text(spec, encoding='utf-8')
+print('gtf.spec created')
+"
+
+      - name: Build EXE
+        run: pyinstaller --noconfirm gtf.spec
 
       - name: Upload EXE
         uses: actions/upload-artifact@v4
